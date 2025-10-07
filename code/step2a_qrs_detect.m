@@ -2,7 +2,6 @@
 %% ======================= STEP 2a: QRS detection ==========================
 function [EEG2a, QRSch] = step2a_qrs_detect(EEG1, outdir)
     ensure_dir(outdir);
-    save_eeg_plots(EEG1, outdir, '02a_qrs_before');
 
     assert(exist('pop_fmrib_qrsdetect','file')==2, 'FMRIB plugin missing.');
     [ECG, ~, ~, ~] = find_aux_channels(EEG1);
