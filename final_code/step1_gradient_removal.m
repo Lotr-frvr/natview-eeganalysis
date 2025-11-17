@@ -1,7 +1,7 @@
 function EEG1 = step1_gradient_removal(EEG0, outdir, task_str)
     %Only meaningful for simultaneous (scanner ON) tasks; DME qualifies.
     ensure_dir(outdir);
-    save_eeg_plots(EEG0, outdir, '00_raw');
+    % save_eeg_plots(EEG0, outdir, '00_raw');
 
     assert(exist('pop_fmrib_fastr','file')==2, ...
         'FMRIB plugin not found. Install & add to path.');
@@ -10,7 +10,7 @@ function EEG1 = step1_gradient_removal(EEG0, outdir, task_str)
     if isempty(excludeIdx), excludeIdx = []; end
     EEG1 = pop_fmrib_fastr(EEG0,[],[],[],'R128',1,0,[],[],[],[],excludeIdx,'auto');
     % Identify and DELETE THE TIMEPOINTS HERE IF NEEDED
-    save_eeg_plots(EEG1, outdir, '01_gradient_after');
+    % save_eeg_plots(EEG1, outdir, '01_gradient_after');
 
 
     % Check till when the data is greater than 20 microvolts

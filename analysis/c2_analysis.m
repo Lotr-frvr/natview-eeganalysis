@@ -147,7 +147,7 @@ end
 epoch_win = [-1.0 1.0];
 baseline  = [-500 -100];   % your chosen baseline
 reject_amp = 120;          % microvolt limit
-outdir = fullfile('.', 'epochs', 'sub-01');
+outdir = fullfile('.', 'epochs', 'sub-01'); % sub-01 here so for all subs chnage here
 if ~exist(outdir,'dir'), mkdir(outdir); end
 
 %% ============================================================

@@ -8,5 +8,5 @@ function EEG4 = step4_remove_noneeg(EEG3, outdir)
         EEG4 = EEG3;
         warning('No ECG/EOG labels found; skipping removal.');
     end
-    save_eeg_plots(EEG4, outdir, '04_rmNoneeg_after');
+    % save_eeg_plots(EEG4, outdir, '04_rmNoneeg_after');
 end

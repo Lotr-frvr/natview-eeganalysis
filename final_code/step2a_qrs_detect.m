@@ -32,7 +32,7 @@ function [EEG2a, QRSch] = step2a_qrs_detect(EEG1, outdir)
 
     % Extra figure: ECG (or chosen channel) with QRS markers over 10 s
     save_qrs_overlay_figure(EEG2a, outdir, QRSch, 10);
-    save_eeg_plots(EEG2a, outdir, '02a_qrs_after');
+    % save_eeg_plots(EEG2a, outdir, '02a_qrs_after');
 
 
 function idx = mode_index(values, indices)
