@@ -1,39 +1,68 @@
 function EEG = restore_events(EEG, csv_file, S1_latency_reference, Fs_reference)
-% RESTORE_EVENTS (FINAL CORRECT VERSION)
+% RESTORE_EVENTS  Safe restoration of S1 + character events.
 %
-% Completely rebuilds:
-%   BOY_xx, DOG_xx, MOM_xx, TR_Bxx_Dxx_Mxx
-% from CSV timestamps and transitions.
+%  EEG = restore_events(EEG, csv_file, S1_latency_reference, Fs_reference)
 %
-% Should be called *once* AFTER all preprocessing steps
-% and BEFORE epoching.
+%  - Rebuilds BOY_**, DOG_**, MOM_**, TR_** from CSV
+%  - Recreates S  1 if missing
+%  - Uses stored S1 latency (never depends on current EEG events)
+%  - Keeps non-character events (QRS, boundary, triggers)
 
-fprintf('\n[EventRestore] Rebuilding all character events from CSV...\n');
+fprintf('\n[EventRestore] Rebuilding events from CSV...\n');
 
-%% === 1. Read CSV ===
-T = readtable(csv_file);
+%% =========================================================
+% 0. RESTORE S1 IF MISSING
+% =========================================================
+types_old = {EEG.event.type};
+hasS1 = any(strcmp(types_old, 'S  1'));
 
-frame   = T.frame;
-seconds = T.seconds;
-bprev   = T.boy_prev;  bnext = T.boy_next;
-dprev   = T.dog_prev;  dnext = T.dog_next;
-mprev   = T.mom_prev;  mnext = T.mom_next;
-comments  = T.comments;
-considered = T.considered;
+if ~hasS1
+    fprintf('[EventRestore] S  1 missing → Recreating it.\n');
+    
+    ev_fields = fieldnames(EEG.event);
+    blank_vals = cell(size(ev_fields));
+    template = cell2struct(blank_vals, ev_fields);
+    
+    s1 = template;
+    s1.type = 'S  1';
+    s1.latency = S1_latency_reference;
+    if isfield(s1,'duration'), s1.duration = 0; end
+    if isfield(s1,'video_sec'), s1.video_sec = 0; end
+    if isfield(s1,'comment'), s1.comment = 'recreated'; end
+    
+    EEG.event(end+1) = s1;
+end
+
+
+%% =========================================================
+% 1. READ CSV
+% =========================================================
+T = readtable(csv_file, 'ReadVariableNames', false);
+
+frame    = T.Var1;
+time_s   = T.Var2;      % seconds column
+b_prev   = T.Var4;   b_next = T.Var5;
+d_prev   = T.Var6;   d_next = T.Var7;
+m_prev   = T.Var8;   m_next = T.Var9;
+comments = T.Var10;
+considered = T.Var11;
 
 % Replace NaN with 0
-bprev = fixnan(bprev); bnext = fixnan(bnext);
-dprev = fixnan(dprev); dnext = fixnan(dnext);
-mprev = fixnan(mprev); mnext = fixnan(mnext);
+b_prev = fixnan(b_prev);    b_next = fixnan(b_next);
+d_prev = fixnan(d_prev);    d_next = fixnan(d_next);
+m_prev = fixnan(m_prev);    m_next = fixnan(m_next);
 
-%% === 2. Keep non-character events (QRS, boundaries, triggers, S1 etc.) ===
+
+%% =========================================================
+% 2. KEEP NON-CHARACTER EVENTS
+% =========================================================
 old = EEG.event;
 all_types = {old.type};
 
 keep_mask = ~startsWith(all_types, {'BOY_','DOG_','MOM_','TR_'});
 base_events = old(keep_mask);
 
-% Prepare template with all fields
+% Template with all fields
 ev_fields = fieldnames(old);
 blank = cell(size(ev_fields));
 template = cell2struct(blank, ev_fields, 1);
@@ -42,57 +71,68 @@ newEvents = base_events;
 
 added = 0;
 
-%% === 3. Add all CSV-based character events ===
+
+%% =========================================================
+% 3. ADD CHARACTER EVENTS
+% =========================================================
 for i = 1:height(T)
-    if ~isempty(considered) && considered(i)==0
-        continue; % skip unconsidered events
+
+    if ~isempty(considered) && considered(i) == 0
+        continue;
     end
 
-    % compute latency (sample index)
-    latency = round(S1_latency_reference + seconds(i)*Fs_reference);
+    latency = round(S1_latency_reference + time_s(i) * Fs_reference);
 
     if latency < 1 || latency > EEG.pnts
         continue;
     end
 
-    % BOY
-    evType = sprintf('BOY_%d%d', bprev(i), bnext(i));
+    % BOY event
+    boyType = sprintf('BOY_%d%d', b_prev(i), b_next(i));
     newEvents(end+1) = make_ev(template, ev_fields, latency, ...
-                               frame(i), seconds(i), comments, i, evType);
+            frame(i), time_s(i), comments, i, boyType);
 
-    % DOG
-    evType = sprintf('DOG_%d%d', dprev(i), dnext(i));
+    % DOG event
+    dogType = sprintf('DOG_%d%d', d_prev(i), d_next(i));
     newEvents(end+1) = make_ev(template, ev_fields, latency, ...
-                               frame(i), seconds(i), comments, i, evType);
+            frame(i), time_s(i), comments, i, dogType);
 
-    % MOM
-    evType = sprintf('MOM_%d%d', mprev(i), mnext(i));
+    % MOM event
+    momType = sprintf('MOM_%d%d', m_prev(i), m_next(i));
     newEvents(end+1) = make_ev(template, ev_fields, latency, ...
-                               frame(i), seconds(i), comments, i, evType);
+            frame(i), time_s(i), comments, i, momType);
 
-    % COMPOSITE
+    % Composite event
     compType = sprintf('TR_B%d%d_D%d%d_M%d%d', ...
-                       bprev(i), bnext(i), ...
-                       dprev(i), dnext(i), ...
-                       mprev(i), mnext(i));
+                       b_prev(i), b_next(i), ...
+                       d_prev(i), d_next(i), ...
+                       m_prev(i), m_next(i));
+
     newEvents(end+1) = make_ev(template, ev_fields, latency, ...
-                               frame(i), seconds(i), comments, i, compType);
+            frame(i), time_s(i), comments, i, compType);
 
     added = added + 4;
 end
 
-%% === 4. Sort events by latency ===
+
+%% =========================================================
+% 4. SORT & FINALIZE
+% =========================================================
 [~, order] = sort([newEvents.latency]);
 EEG.event = newEvents(order);
 
 EEG = eeg_checkset(EEG, 'eventconsistency');
 
-fprintf('[EventRestore] DONE — Restored %d character events | Total events = %d\n', ...
+fprintf('[EventRestore] DONE — Restored %d character events | Total=%d\n', ...
         added, numel(EEG.event));
 
 end
 
-%% === Helper functions ===
+
+%% =========================================================
+% Helper functions
+% =========================================================
+
 function x = fixnan(x)
     x(isnan(x)) = 0;
 end
