@@ -60,6 +60,18 @@ for k = 1:numel(eegDirs)
         end
         subID = m;
 
+        % If final set already collected, skip to allow resume
+        collectedName = fullfile(finalCollectDir, sprintf('%s_step9_cleaned_final.set', subID));
+        if exist(collectedName, 'file')
+            fprintf('[Batch] Final set already exists for %s — skipping\n', subID);
+            continue;
+        end
+        % Extract subject number and skip if < 18
+        subNum = str2double(regexp(subID, '\d+', 'match', 'once'));
+        if ~isnan(subNum) && subNum < 18
+            fprintf('[Batch] Skipping %s (subject number < 18)\n', subID);
+            continue;
+        end
         fprintf('\n[Batch] Processing %s → %s\n', subID, setFile);
 
         % prepare out dir for subject (pipeline will create if needed)
