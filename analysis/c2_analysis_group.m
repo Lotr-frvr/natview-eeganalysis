@@ -9,7 +9,9 @@ clear; clc;
 eeglab; close all;
 
 %% ---------------- USER SETTINGS ----------------
-subjects = {'sub-01','sub-02','sub-03','sub-04','sub-05','sub-06','sub-07','sub-08','sub-10'};   % update if needed
+% subjects = {'sub-01','sub-02','sub-03','sub-04','sub-05','sub-06','sub-07','sub-08','sub-10','sub-12','sub-13','sub-14','sub-15','sub-16','sub-17','sub-18','sub-19','sub-20','sub-21','sub-22'};   % subjects 01-22 excluding 09 and 11
+subjects = {'sub-12','sub-13','sub-14','sub-15','sub-16','sub-17','sub-18','sub-19','sub-20','sub-21','sub-22'};   % subjects 01-22 excluding 09 and 11
+
 root_clean = '/home/hp/Desktop/natview-eeganalysis/preprocessed/all_subjects_step9/'; % input cleaned sets *_step9_cleaned_final.set
 root_out = '/home/hp/Desktop/natview-eeganalysis/analysis/epochs/'; % output folder (per subject)
 if ~exist(root_out,'dir'), mkdir(root_out); end
@@ -161,14 +163,20 @@ for s = 1:numel(subjects)
             fprintf('  No epochs found for %s -> skipping.\n', evt);
             continue;
         end
+            % Check if baseline window exists in the epoch
+            epoch_tmin = EEG_ep.xmin * 1000;  % in ms
+            epoch_tmax = EEG_ep.xmax * 1000;
 
-        % baseline
-        try
-            EEG_ep = pop_rmbase(EEG_ep, baseline_ms);
-        catch
-            warning('pop_rmbase adjusted: baseline may exceed epoch edges; attempting safe baseline.');
-            EEG_ep = pop_rmbase(EEG_ep, baseline_ms);
-        end
+            baseline_start = baseline_ms(1);
+            baseline_end   = baseline_ms(2);
+
+            if baseline_start >= epoch_tmin && baseline_end <= epoch_tmax
+                % Safe baseline correction
+                EEG_ep = pop_rmbase(EEG_ep, baseline_ms);
+            else
+                warning('Baseline window [%d %d] ms exceeds epoch edges [%d %d]. Skipping baseline for this event.', ...
+                        baseline_start, baseline_end, round(epoch_tmin), round(epoch_tmax));
+            end
 
         % simple amplitude rejection + jointprob (same as earlier)
         EEG_ep = pop_eegthresh(EEG_ep,1,1:EEG_ep.nbchan, -reject_amp, reject_amp, epoch_win(1), epoch_win(2), 0, 1);

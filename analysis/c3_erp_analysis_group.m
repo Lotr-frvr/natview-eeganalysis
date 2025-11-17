@@ -7,7 +7,7 @@ clear; clc; close all;
 eeglab; ft_defaults;
 
 %% ---------------- USER SETTINGS ----------------
-subjects = {'sub-01','sub-02','sub-03','sub-04','sub-05','sub-06','sub-07','sub-08','sub-10'};   % update if needed
+subjects = {'sub-01','sub-02','sub-03','sub-04','sub-05','sub-06','sub-07','sub-08','sub-10','sub-12','sub-13','sub-14','sub-15','sub-16','sub-17','sub-18','sub-19','sub-20','sub-21','sub-22'};   % subjects 01-22 excluding 09 and 11
 root_epochs = '/home/hp/Desktop/natview-eeganalysis/analysis/epochs/';
 group_out = fullfile(root_epochs, 'group_results');
 if ~exist(group_out,'dir'), mkdir(group_out); end
