@@ -42,7 +42,7 @@ fprintf('Auto-removing %d ICs:\n', length(badICs));
 disp(badICs(:)');
 
 % === Save topoplots ===
-outdir = fullfile(pwd,'auto_removed_ICs');
+outdir = fullfile('/home/hp/Desktop/natview-eeganalysis/preprocessed/after_first_script/auto_removed_ICs/sub-01');
 if ~exist(outdir,'dir'), mkdir(outdir); end
 
 for k = 1:length(badICs)

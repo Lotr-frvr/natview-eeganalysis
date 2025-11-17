@@ -1,146 +1,109 @@
 function EEG = restore_events(EEG, csv_file, S1_latency_reference, Fs_reference)
-% RESTORE_EVENTS  Safe restoration of S1 + character events.
+% RESTORE_EVENTS (FINAL CORRECT VERSION)
 %
-%  EEG = restore_events(EEG, csv_file, S1_latency_reference, Fs_reference)
+% Completely rebuilds:
+%   BOY_xx, DOG_xx, MOM_xx, TR_Bxx_Dxx_Mxx
+% from CSV timestamps and transitions.
 %
-%  - Rebuilds BOY_**, DOG_**, MOM_**, TR_** from CSV
-%  - Recreates S  1 if missing
-%  - Uses stored latency for S1 (cannot be lost)
-%  - Keeps non-character events (QRS, boundaries, triggers)
+% Should be called *once* AFTER all preprocessing steps
+% and BEFORE epoching.
 
-fprintf('\n[EventRestore] Rebuilding events from CSV...\n');
+fprintf('\n[EventRestore] Rebuilding all character events from CSV...\n');
 
-% =========================================================
-% 0. RESTORE S1 (if missing)
-% =========================================================
-types_old = {EEG.event.type};
-hasS1 = any(strcmp(types_old, 'S  1'));
+%% === 1. Read CSV ===
+T = readtable(csv_file);
 
-if ~hasS1
-    fprintf('[EventRestore] S  1 missing → Recreating it.\n');
-    
-    ev_fields = fieldnames(EEG.event);
-    blank_vals = cell(size(ev_fields));
-    template = cell2struct(blank_vals, ev_fields);
-    
-    s1 = template;
-    s1.type = 'S  1';
-    s1.latency = S1_latency_reference;
-    if isfield(s1,'duration'), s1.duration = 0; end
-    if isfield(s1,'video_sec'), s1.video_sec = 0; end
-    if isfield(s1,'comment'), s1.comment = 'recreated'; end
-    
-    EEG.event(end+1) = s1;
-end
-
-
-% =========================================================
-% 1. READ CSV
-% =========================================================
-T = readtable(csv_file, 'ReadVariableNames', false);
-
-frame   = T.Var1;
-time_s  = T.Var2;
-b_prev  = T.Var4;   b_next = T.Var5;
-d_prev  = T.Var6;   d_next = T.Var7;
-m_prev  = T.Var8;   m_next = T.Var9;
-comments = T.Var10;
-considered = T.Var11;
+frame   = T.frame;
+seconds = T.seconds;
+bprev   = T.boy_prev;  bnext = T.boy_next;
+dprev   = T.dog_prev;  dnext = T.dog_next;
+mprev   = T.mom_prev;  mnext = T.mom_next;
+comments  = T.comments;
+considered = T.considered;
 
 % Replace NaN with 0
-b_prev = zeroNaN(b_prev);  b_next = zeroNaN(b_next);
-d_prev = zeroNaN(d_prev);  d_next = zeroNaN(d_next);
-m_prev = zeroNaN(m_prev);  m_next = zeroNaN(m_next);
+bprev = fixnan(bprev); bnext = fixnan(bnext);
+dprev = fixnan(dprev); dnext = fixnan(dnext);
+mprev = fixnan(mprev); mnext = fixnan(mnext);
 
+%% === 2. Keep non-character events (QRS, boundaries, triggers, S1 etc.) ===
+old = EEG.event;
+all_types = {old.type};
 
-% =========================================================
-% 2. KEEP NON-CHARACTER EVENTS
-% =========================================================
-all_types = {EEG.event.type};
 keep_mask = ~startsWith(all_types, {'BOY_','DOG_','MOM_','TR_'});
+base_events = old(keep_mask);
 
-baseEvents = EEG.event(keep_mask);
+% Prepare template with all fields
+ev_fields = fieldnames(old);
+blank = cell(size(ev_fields));
+template = cell2struct(blank, ev_fields, 1);
 
-% Template with all fields
-ev_fields = fieldnames(EEG.event);
-blank_vals = cell(size(ev_fields));
-template = cell2struct(blank_vals, ev_fields, 1);
-
-newEvents = baseEvents(:).';
+newEvents = base_events;
 
 added = 0;
 
-
-% =========================================================
-% 3. ADD CHARACTER & COMPOSITE EVENTS
-% =========================================================
-for r = 1:height(T)
-    if ~isempty(considered) && considered(r)==0
-        continue;
+%% === 3. Add all CSV-based character events ===
+for i = 1:height(T)
+    if ~isempty(considered) && considered(i)==0
+        continue; % skip unconsidered events
     end
 
-    latency = round(S1_latency_reference + time_s(r) * Fs_reference);
+    % compute latency (sample index)
+    latency = round(S1_latency_reference + seconds(i)*Fs_reference);
 
     if latency < 1 || latency > EEG.pnts
         continue;
     end
 
-    % Add BOY
-    newEvents(end+1) = make_event(template, ev_fields, latency, ...
-                                  frame(r), time_s(r), comments, r, ...
-                                  sprintf('BOY_%d%d', b_prev(r), b_next(r)));
+    % BOY
+    evType = sprintf('BOY_%d%d', bprev(i), bnext(i));
+    newEvents(end+1) = make_ev(template, ev_fields, latency, ...
+                               frame(i), seconds(i), comments, i, evType);
 
-    % Add DOG
-    newEvents(end+1) = make_event(template, ev_fields, latency, ...
-                                  frame(r), time_s(r), comments, r, ...
-                                  sprintf('DOG_%d%d', d_prev(r), d_next(r)));
+    % DOG
+    evType = sprintf('DOG_%d%d', dprev(i), dnext(i));
+    newEvents(end+1) = make_ev(template, ev_fields, latency, ...
+                               frame(i), seconds(i), comments, i, evType);
 
-    % Add MOM
-    newEvents(end+1) = make_event(template, ev_fields, latency, ...
-                                  frame(r), time_s(r), comments, r, ...
-                                  sprintf('MOM_%d%d', m_prev(r), m_next(r)));
+    % MOM
+    evType = sprintf('MOM_%d%d', mprev(i), mnext(i));
+    newEvents(end+1) = make_ev(template, ev_fields, latency, ...
+                               frame(i), seconds(i), comments, i, evType);
 
-    % Composite
-    comp = sprintf('TR_B%d%d_D%d%d_M%d%d', ...
-                   b_prev(r), b_next(r), ...
-                   d_prev(r), d_next(r), ...
-                   m_prev(r), m_next(r));
-
-    newEvents(end+1) = make_event(template, ev_fields, latency, ...
-                                  frame(r), time_s(r), comments, r, comp);
+    % COMPOSITE
+    compType = sprintf('TR_B%d%d_D%d%d_M%d%d', ...
+                       bprev(i), bnext(i), ...
+                       dprev(i), dnext(i), ...
+                       mprev(i), mnext(i));
+    newEvents(end+1) = make_ev(template, ev_fields, latency, ...
+                               frame(i), seconds(i), comments, i, compType);
 
     added = added + 4;
 end
 
-% =========================================================
-% 4. SORT & FINALIZE
-% =========================================================
-[~, idx] = sort([newEvents.latency]);
-EEG.event = newEvents(idx);
+%% === 4. Sort events by latency ===
+[~, order] = sort([newEvents.latency]);
+EEG.event = newEvents(order);
 
 EEG = eeg_checkset(EEG, 'eventconsistency');
 
-fprintf('[EventRestore] Done. Added %d character events. Total=%d\n', ...
+fprintf('[EventRestore] DONE — Restored %d character events | Total events = %d\n', ...
         added, numel(EEG.event));
 
 end
 
-
-% =========================================================
-% Helpers
-% =========================================================
-
-function x = zeroNaN(x)
+%% === Helper functions ===
+function x = fixnan(x)
     x(isnan(x)) = 0;
 end
 
-function ev = make_event(template, fields, latency, frame, sec, comments, row, evtype)
+function ev = make_ev(template, fields, latency, frame, sec, comments, row, type)
     ev = template;
     for k = 1:numel(fields)
         f = fields{k};
         switch f
             case 'type'
-                ev.type = evtype;
+                ev.type = type;
             case 'latency'
                 ev.latency = latency;
             case 'duration'
@@ -150,18 +113,16 @@ function ev = make_event(template, fields, latency, frame, sec, comments, row, e
             case 'video_sec'
                 ev.video_sec = sec;
             case 'comment'
-                ev.comment = safe_comment(comments,row);
-            case 'shot_id'
-                ev.shot_id = row;
+                ev.comment = safe_comment(comments, row);
         end
     end
 end
 
-function c = safe_comment(col, r)
-    if iscell(col)
-        try c = col{r}; catch, c = ''; end
+function c = safe_comment(comments, row)
+    if iscell(comments)
+        try c = comments{row}; catch, c = ''; end
     else
-        try c = col(r); catch, c = ''; end
+        try c = comments(row); catch, c = ''; end
         if isnumeric(c), c = num2str(c); end
     end
 end
