@@ -1,4 +1,3 @@
-addpath('/home/hp/MATLAB/toolboxes/eeglab/');
 % add eeglab and fmrib plugin
 addpath('/home/hp/Desktop/natview-eeganalysis/code/');
 
@@ -10,14 +9,14 @@ eeglab
 EEG0 = load_raw_set(fileNameSET);
 save_eeg_plots(EEG0, figDir, '00_raw');
 
-% --- 1. Gradient artifact removal ---
+%% --- 1. Gradient artifact removal ---
 EEG1 = step1_gradient_removal(EEG0, figDir, 'tp');
 
-% --- 2a. QRS detection (adds QRS events) ---
+%% --- 2a. QRS detection (adds QRS events) ---
 [EEG2a, QRSch] = step2a_qrs_detect(EEG1, figDir);
 fprintf('QRS detected on channel: %s (index %d)\n', EEG2a.chanlocs(QRSch).labels, QRSch);
 
-% --- 2b. Pulse artifact (BCG) removal ---
+%% --- 2b. Pulse artifact (BCG) removal ---
 EEG2b = step2b_pulse_artifact(EEG2a, figDir);
 
 %% --- 3. Downsample to 500 Hz ---
