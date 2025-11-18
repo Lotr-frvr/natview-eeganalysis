@@ -1,0 +1,38 @@
+===============================================================
+     GROUP ERP ANALYSIS REPORT
+     PURE_PERSON vs CONTROL_NONSHOT
+===============================================================
+
+Analysis Date: 18-Nov-2025 06:58:41
+
+SUBJECTS
+--------
+Total included: 19
+Subject IDs: sub-01, sub-02, sub-04, sub-05, sub-06, sub-07, sub-08, sub-10, sub-12, sub-13, sub-14, sub-15, sub-16, sub-17, sub-18, sub-19, sub-20, sub-21, sub-22
+
+TRIAL COUNTS
+------------
+PURE: Mean=9.0, SD=0.0, Range=[9-9]
+CTRL: Mean=159.4, SD=32.1, Range=[100-214]
+
+CLUSTER ANALYSIS
+----------------
+Time window: [0 - 800] ms
+Permutations: 5000
+Cluster alpha: 0.050
+Significance threshold: 0.025 (two-tailed)
+
+RESULTS
+-------
+No significant positive clusters
+
+No significant negative clusters
+
+===============================================================
+OUTPUT FILES
+===============================================================
+group_stat.mat - Statistical results and grand averages
+ROI_ERPs.png - ROI-averaged ERP plots
+Difference_Waves.png - Difference wave plots
+Topography_Sequence.png - Topographic maps over time
+ANALYSIS_REPORT.txt - This report
