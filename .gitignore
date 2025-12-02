@@ -1,5 +1,27 @@
+# Raw and processed data files
 dataset/
-analysis/epochs/sub*
-analysis/epochs/tfr_results/subjects/*.mat
+preprocessed/
 *.fdt
 *.mat
+
+# Subject-level epoch files
+analysis/epochs/sub-*/
+analysis/epochs/tfr_results/subjects/
+
+# Keep group results but ignore large files
+analysis/epochs/group_results/*.mat
+analysis/epochs/tfr_results/*.mat
+
+# MATLAB temp files
+*.asv
+*.m~
+
+# System files
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Logs
+*.log
+batch_log.txt

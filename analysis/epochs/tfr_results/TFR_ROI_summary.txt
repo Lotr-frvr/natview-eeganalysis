@@ -1,7 +1,7 @@
 ====================================
 TFR ANALYSIS - ROI COMPARISON
 Time Window: 200-600ms
-Generated: 18-Nov-2025 09:35:50
+Generated: 02-Dec-2025 15:13:19
 ====================================
 
 ROI          |      DELTA |      THETA |      ALPHA |       BETA |      GAMMA

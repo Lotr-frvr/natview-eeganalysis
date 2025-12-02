@@ -1,21 +1,16 @@
-%% c3_erp_analysis_group_IMPROVED.m
-% Group ERP analysis: PURE_PERSON vs CONTROL_NONSHOT
-% Enhanced with proper visualizations and cluster-based permutation testing
-% Requires EEGLAB + FieldTrip
+%% c3_erp_analysis_group_cleaned.m
+% Cleaned & robust Group ERP analysis: PURE_PERSON vs CONTROL_NONSHOT
+% - Reduced console chatter
+% - Robust topoplot & cluster visualization (checks shapes)
+% - Requires EEGLAB + FieldTrip (paths set earlier)
 
 clear; clc; close all;
 
-%% ============================================================================
-%%                          TOOLBOX INITIALIZATION
-%% ============================================================================
-addpath('/home/hp/Fieldtrip');
-ft_defaults;
-
+%% ---------------- TOOLBOX INITIALIZATION ----------------
+addpath('/home/hp/Fieldtrip'); ft_defaults;
 eeglab nogui;
 
-%% ============================================================================
-%%                             USER SETTINGS
-%% ============================================================================
+%% ---------------- USER SETTINGS ----------------
 subjects = {'sub-01','sub-02','sub-04','sub-05','sub-06','sub-07','sub-08','sub-10',...
             'sub-12','sub-13','sub-14','sub-15','sub-16','sub-17','sub-18','sub-19',...
             'sub-20','sub-21','sub-22'};
@@ -24,19 +19,13 @@ root_epochs = '/home/hp/Desktop/natview-eeganalysis/analysis/epochs/';
 group_out = fullfile(root_epochs, 'group_results');
 if ~exist(group_out,'dir'), mkdir(group_out); end
 
-% Analysis windows for different cognitive processes
-windows = struct();
-windows.early_sensory = [0.05 0.20];      % 50-200 ms: Early visual processing
-windows.cognitive = [0.20 0.50];           % 200-500 ms: Cognitive integration
-windows.narrative = [0.30 0.80];           % 300-800 ms: Narrative processing
-windows.full = [0.0 0.8];                 % Full window for exploratory
-
-% Cluster parameters
-n_permutations = 5000;                     % More permutations for stability
+% windows / cluster params
+windows.full = [0.0 0.8];
+n_permutations = 5000;
 cluster_alpha = 0.05;
-alpha_threshold = 0.025;                   % Two-tailed
+alpha_threshold = 0.025;
 
-% Define ROIs with proper anatomical grouping
+% ROIs
 ROIs = struct();
 ROIs.occipital = {'O1','O2','Oz','POz','PO3','PO4','PO7','PO8'};
 ROIs.parietal = {'Pz','P3','P4','P7','P8','CPz','CP3','CP4'};
@@ -45,583 +34,424 @@ ROIs.prefrontal = {'AF3','AF4','FP1','FP2','AFz'};
 ROIs.temporal_right = {'T8','TP8','FT8','P8'};
 ROIs.temporal_left = {'T7','TP7','FT7','P7'};
 
-% Color scheme for plots
 colors = struct('pure',[0.2 0.5 0.8],'ctrl',[0.9 0.4 0.1],'diff',[0.5 0.2 0.6]);
 
-fprintf('\n===============================================================\n');
-fprintf('   GROUP ERP ANALYSIS: PURE_PERSON vs CONTROL_NONSHOT\n');
-fprintf('   Started: %s\n', datestr(now));
-fprintf('===============================================================\n');
+fprintf('GROUP ERP ANALYSIS (cleaned) - started %s\n', datestr(now));
 
-%% ============================================================================
-%%                            LOAD SUBJECT DATA
-%% ============================================================================
-tlk_pure = {}; 
-tlk_ctrl = {}; 
-good_subjects = {};
+%% ---------------- LOAD / BALANCE SUBJECTS ----------------
+tlk_pure = {}; tlk_ctrl = {}; good_subjects = {};
 trial_counts = struct('pure',[],'ctrl',[]);
-
-fprintf('\nLoading subject data...\n');
-fprintf('%-10s | %-12s | %-12s | Status\n', 'Subject', 'PURE trials', 'CTRL trials');
-fprintf('-----------------------------------------------------------\n');
 
 for s = 1:numel(subjects)
     subj = subjects{s};
     subj_dir = fullfile(root_epochs, subj);
     pure_path = fullfile(subj_dir,'ep_PURE_PERSON.set');
     ctrl_path = fullfile(subj_dir,'ep_CONTROL_NONSHOT.set');
-    
-    if ~exist(pure_path,'file') || ~exist(ctrl_path,'file')
-        fprintf('%-10s | %-12s | %-12s | MISSING\n', subj, '-', '-');
-        continue;
-    end
-    
-    % Load EEGLAB datasets
+    if ~exist(pure_path,'file') || ~exist(ctrl_path,'file'); continue; end
+
     EEG_p = pop_loadset('filename','ep_PURE_PERSON.set','filepath',subj_dir);
     EEG_c = pop_loadset('filename','ep_CONTROL_NONSHOT.set','filepath',subj_dir);
-    
-    % Convert to FieldTrip timelock format
-    ft_p = eeglab2fieldtrip(EEG_p,'timelock');
-    ft_c = eeglab2fieldtrip(EEG_c,'timelock');
-    
-    % Select only EEG channels (removes any non-EEG if present)
-    ft_p = ft_selectdata(struct('channel','EEG'), ft_p);
-    ft_c = ft_selectdata(struct('channel','EEG'), ft_c);
-    
-    % Ensure consistent uppercase channel labels
-    ft_p.label = upper(ft_p.label);
-    ft_c.label = upper(ft_c.label);
-    
-    % Store data
+
+    % balance CONTROL to PURE if needed
+    n_p = EEG_p.trials; n_c = EEG_c.trials;
+    if n_p == 0 || n_c == 0
+        continue;
+    end
+
+    if n_c > n_p
+        % convert raw trial structure and subsample trials
+        ft_c_trials = eeglab2fieldtrip(EEG_c, 'preprocessing', 'none');
+        rng('shuffle');
+        sel = randperm(n_c, n_p);
+        cfg_sub.trials = sel;
+        ft_c_sel = ft_selectdata(cfg_sub, ft_c_trials);
+        ft_c = ft_timelockanalysis([], ft_c_sel);
+    else
+        ft_c = eeglab2fieldtrip(EEG_c, 'timelock');
+    end
+    ft_p = eeglab2fieldtrip(EEG_p, 'timelock');
+
+    % keep only EEG channels if present
+    try
+        ft_p = ft_selectdata(struct('channel','EEG'), ft_p);
+    catch
+        % some versions expect channel list, skip if fails
+    end
+    try
+        ft_c = ft_selectdata(struct('channel','EEG'), ft_c);
+    catch
+    end
+
+    % uppercase labels
+    ft_p.label = cellfun(@(x)upper(x), ft_p.label, 'UniformOutput', false);
+    ft_c.label = cellfun(@(x)upper(x), ft_c.label, 'UniformOutput', false);
+
     tlk_pure{end+1} = ft_p;
     tlk_ctrl{end+1} = ft_c;
     good_subjects{end+1} = subj;
-    trial_counts.pure(end+1) = EEG_p.trials;
-    trial_counts.ctrl(end+1) = EEG_c.trials;
-    
-    fprintf('%-10s | %12d | %12d | OK\n', subj, EEG_p.trials, EEG_c.trials);
+    trial_counts.pure(end+1) = n_p;
+    trial_counts.ctrl(end+1) = n_c;
 end
 
 nsub = numel(good_subjects);
-fprintf('-----------------------------------------------------------\n');
-fprintf('Total included: %d subjects\n', nsub);
-fprintf('Mean trials - PURE: %.1f (±%.1f), CTRL: %.1f (±%.1f)\n', ...
-    mean(trial_counts.pure), std(trial_counts.pure), ...
-    mean(trial_counts.ctrl), std(trial_counts.ctrl));
-
 if nsub < 3
-    error('Insufficient subjects (n=%d). Need at least 3 for group statistics.', nsub);
+    error('Need >=3 subjects. Found %d', nsub);
 end
 
-%% ============================================================================
-%%                         COMPUTE GRAND AVERAGES
-%% ============================================================================
-fprintf('\nComputing grand averages...\n');
-cfg = [];
-cfg.keepindividual = 'no';
-GA_pure = ft_timelockgrandaverage(cfg, tlk_pure{:});
-GA_ctrl = ft_timelockgrandaverage(cfg, tlk_ctrl{:});
-
-% Compute difference wave
+%% ---------------- GRAND AVERAGES ----------------
+GA_pure = ft_timelockgrandaverage([], tlk_pure{:});
+GA_ctrl = ft_timelockgrandaverage([], tlk_ctrl{:});
 GA_diff = GA_pure;
 GA_diff.avg = GA_pure.avg - GA_ctrl.avg;
-
 t = GA_pure.time;
-fprintf('Time vector: %.3f to %.3f s (%d samples)\n', t(1), t(end), length(t));
 
-%% ============================================================================
-%%                   PREPARE LAYOUT & ELECTRODE STRUCTURE
-%% ============================================================================
-fprintf('\nPreparing electrode layout...\n');
-cfgL = []; 
-cfgL.layout = 'standard_1020.elc';
-layout = ft_prepare_layout(cfgL);
-
-% Create electrode structure from layout
-elec_struct = struct();
-elec_struct.label = layout.label;
-elec_struct.chanpos = layout.pos;
-elec_struct.elecpos = layout.pos;
-elec_struct.unit = 'm';
-elec_struct.tra = eye(numel(layout.label));
-
-% Attach to grand averages
-GA_pure.elec = elec_struct;
-GA_ctrl.elec = elec_struct;
-GA_diff.elec = elec_struct;
-
-% Attach to individual subjects
-for i = 1:nsub
-    tlk_pure{i}.elec = elec_struct;
-    tlk_ctrl{i}.elec = elec_struct;
+%% ---------------- LAYOUT / NEIGHBOURS ----------------
+% try a template layout, fallback handled by FT
+layout = [];
+try
+    layout = ft_prepare_layout(struct('layout','standard_1020.elc'));
+catch
+    try
+        layout = ft_prepare_layout(struct('layout','biosemi64.lay'));
+    catch
+        % leave layout empty and warn later
+    end
 end
 
-fprintf('Layout: %d channels\n', length(layout.label));
+% build elec struct (if layout present)
+if ~isempty(layout) && isfield(layout,'pos')
+    elec_struct.label = layout.label;
+    elec_struct.chanpos = layout.pos;
+    elec_struct.elecpos = layout.pos;
+    elec_struct.unit = 'm';
+    elec_struct.tra = eye(numel(layout.label));
+else
+    elec_struct = [];
+end
 
-%% ============================================================================
-%%                        COMPUTE NEIGHBOUR STRUCTURE
-%% ============================================================================
-fprintf('\nComputing spatial neighbours...\n');
-cfgN = [];
-cfgN.method = 'distance';
-cfgN.elec = elec_struct;
-cfgN.neighbourdist = 0.15;  % 15 cm (reasonable for standard 10-20)
-cfgN.feedback = 'no';
+% attach elec to GAs and subjects if available
+if ~isempty(elec_struct)
+    GA_pure.elec = elec_struct;
+    GA_ctrl.elec = elec_struct;
+    GA_diff.elec = elec_struct;
+    for i = 1:nsub
+        tlk_pure{i}.elec = elec_struct;
+        tlk_ctrl{i}.elec = elec_struct;
+    end
+end
 
-neighbours = ft_prepare_neighbours(cfgN);
-n_neighb = arrayfun(@(x)length(x.neighblabel), neighbours);
-fprintf('Neighbours: mean=%.1f, median=%.0f, range=[%d-%d]\n', ...
-    mean(n_neighb), median(n_neighb), min(n_neighb), max(n_neighb));
+% neighbours using distance (if elec present)
+if ~isempty(elec_struct)
+    cfgN.method = 'distance';
+    cfgN.elec = elec_struct;
+    cfgN.neighbourdist = 0.15;
+    cfgN.feedback = 'no';
+    neighbours = ft_prepare_neighbours(cfgN);
+else
+    neighbours = [];
+end
 
-%% ============================================================================
-%%                    CLUSTER-BASED PERMUTATION TEST
-%% ============================================================================
-fprintf('\n===============================================================\n');
-fprintf('   CLUSTER-BASED PERMUTATION TEST\n');
-fprintf('===============================================================\n');
-
-% We'll test the full window 
-% SINCE THERE WAS NO RESULT IN THE NARRATIVE 
-test_window = windows.full;
-fprintf('Analysis window: [%.0f - %.0f] ms\n', test_window(1)*1000, test_window(2)*1000);
-
+%% ---------------- CLUSTER STATISTICS ----------------
 cfgs = [];
 cfgs.channel = 'all';
-cfgs.latency = test_window;
+cfgs.latency = windows.full;
 cfgs.method = 'montecarlo';
 cfgs.statistic = 'depsamplesT';
 cfgs.correctm = 'cluster';
 cfgs.clusteralpha = cluster_alpha;
 cfgs.clusterstatistic = 'maxsum';
-cfgs.clusterthreshold = 'nonparametric_individual';
 cfgs.minnbchan = 2;
-cfgs.tail = 0;                    % Two-tailed test
+cfgs.tail = 0;
 cfgs.clustertail = 0;
 cfgs.alpha = alpha_threshold;
 cfgs.numrandomization = n_permutations;
-cfgs.neighbours = neighbours;
 cfgs.parameter = 'avg';
 cfgs.computeprob = 'yes';
+if ~isempty(neighbours), cfgs.neighbours = neighbours; end
 
-% Design matrix for paired comparison
+% design matrix (paired)
 design = zeros(2, 2*nsub);
-design(1, 1:nsub) = 1;                    % Condition 1 = PURE
-design(1, nsub+1:end) = 2;                % Condition 2 = CTRL
-design(2, :) = repmat(1:nsub, 1, 2);      % Subject pairing
+design(1,1:nsub) = 1; design(1,nsub+1:2*nsub) = 2;
+design(2,1:nsub) = 1:nsub; design(2,nsub+1:2*nsub) = 1:nsub;
+cfgs.design = design; cfgs.uvar = 2; cfgs.ivar = 1;
 
-cfgs.design = design;
-cfgs.uvar = 2;  % Unit variable (subject)
-cfgs.ivar = 1;  % Independent variable (condition)
-
-fprintf('Running %d permutations (this may take several minutes)...\n', n_permutations);
-tic;
+% run cluster test (peak-level message only)
+fprintf('Running cluster permutation test (%d permutations)...\n', cfgs.numrandomization);
 stat = ft_timelockstatistics(cfgs, tlk_pure{:}, tlk_ctrl{:});
-elapsed = toc;
-fprintf('Permutation test completed in %.1f seconds (%.2f min)\n', elapsed, elapsed/60);
+fprintf('Cluster test finished.\n');
 
-%% ============================================================================
-%%                         EXTRACT CLUSTER RESULTS
-%% ============================================================================
-fprintf('\n--- CLUSTER RESULTS ---\n');
-
-sig_pos = [];
-sig_neg = [];
-
+%% ---------------- EXTRACT SIGNIFICANT CLUSTERS ----------------
+sig_pos = []; sig_neg = [];
 if isfield(stat,'posclusters') && ~isempty(stat.posclusters)
-    sig_pos = find([stat.posclusters.prob] < 0.05);
+    posp = [stat.posclusters.prob];
+    sig_pos = find(posp < 0.05);
 end
-
 if isfield(stat,'negclusters') && ~isempty(stat.negclusters)
-    sig_neg = find([stat.negclusters.prob] < 0.05);
+    negp = [stat.negclusters.prob];
+    sig_neg = find(negp < 0.05);
 end
 
-% Print positive clusters
-if ~isempty(stat.posclusters)
-    fprintf('\nPOSITIVE clusters found: %d\n', length(stat.posclusters));
-    fprintf('  %-8s | %-12s | %-10s\n', 'Cluster', 'p-value', 'Significant');
-    fprintf('  --------------------------------------------\n');
-    for c = 1:min(10, length(stat.posclusters))
-        is_sig = ismember(c, sig_pos);
-        sig_str = 'No';
-        if is_sig, sig_str = '*** YES'; end
-        fprintf('  %8d | %12.4f | %10s\n', c, stat.posclusters(c).prob, sig_str);
-    end
-end
+% compact summary
+fprintf('Subjects: %d. Mean trials PURE=%.1f CTRL=%.1f\n', nsub, mean(trial_counts.pure), mean(trial_counts.ctrl));
+fprintf('Significant POS clusters: %d. Significant NEG clusters: %d\n', numel(sig_pos), numel(sig_neg));
 
-% Print negative clusters
-if ~isempty(stat.negclusters)
-    fprintf('\nNEGATIVE clusters found: %d\n', length(stat.negclusters));
-    fprintf('  %-8s | %-12s | %-10s\n', 'Cluster', 'p-value', 'Significant');
-    fprintf('  --------------------------------------------\n');
-    for c = 1:min(10, length(stat.negclusters))
-        is_sig = ismember(c, sig_neg);
-        sig_str = 'No';
-        if is_sig, sig_str = '*** YES'; end
-        fprintf('  %8d | %12.4f | %10s\n', c, stat.negclusters(c).prob, sig_str);
-    end
-end
-
-if isempty(sig_pos) && isempty(sig_neg)
-    fprintf('\n>>> No significant clusters detected (p < 0.05)\n');
-else
-    fprintf('\n>>> %d significant cluster(s) detected!\n', length(sig_pos)+length(sig_neg));
-end
-
-%% Save results
 save(fullfile(group_out,'group_stat.mat'),'stat','GA_pure','GA_ctrl','GA_diff',...
      'good_subjects','ROIs','windows','neighbours','trial_counts');
 
-%% ============================================================================
-%%                          VISUALIZATION: ROI ERPS
-%% ============================================================================
-fprintf('\nGenerating ROI ERP plots...\n');
-
+%% ---------------- ROI ERPs & difference waves (saved quiet) ----------------
 roi_names = fieldnames(ROIs);
-n_roi = length(roi_names);
+n_roi = numel(roi_names);
 
-fig1 = figure('Color','w','Position',[50 50 1600 1000]);
-
+fig1 = figure('Color','w','Visible','off','Position',[50 50 1600 1000]);
 for r = 1:n_roi
     roi_name = roi_names{r};
     roi_chans = upper(ROIs.(roi_name));
-    
-    % Extract ROI data for each subject
-    data_pure = zeros(nsub, length(t));
-    data_ctrl = zeros(nsub, length(t));
-    
+    data_pure = nan(nsub, numel(t)); data_ctrl = nan(nsub, numel(t));
     for i = 1:nsub
-        labels = tlk_pure{i}.label;
-        idx = ismember(labels, roi_chans);
-        
-        if sum(idx) > 0
-            data_pure(i,:) = mean(tlk_pure{i}.avg(idx,:), 1);
-            data_ctrl(i,:) = mean(tlk_ctrl{i}.avg(idx,:), 1);
+        lbl = tlk_pure{i}.label;
+        idx = ismember(lbl, roi_chans);
+        if any(idx)
+            data_pure(i,:) = mean(tlk_pure{i}.avg(idx,:),1);
+            data_ctrl(i,:) = mean(tlk_ctrl{i}.avg(idx,:),1);
         end
     end
-    
-    % Compute means and SEM
-    m_pure = mean(data_pure, 1);
-    sem_pure = std(data_pure, [], 1) / sqrt(nsub);
-    
-    m_ctrl = mean(data_ctrl, 1);
-    sem_ctrl = std(data_ctrl, [], 1) / sqrt(nsub);
-    
-    m_diff = m_pure - m_ctrl;
-    sem_diff = std(data_pure - data_ctrl, [], 1) / sqrt(nsub);
-    
-    % Plot
-    subplot(2, 3, r); hold on;
-    
-    % Shaded error regions
-    fill([t, fliplr(t)], [m_pure-sem_pure, fliplr(m_pure+sem_pure)], ...
-         colors.pure, 'FaceAlpha',0.2, 'EdgeColor','none');
-    fill([t, fliplr(t)], [m_ctrl-sem_ctrl, fliplr(m_ctrl+sem_ctrl)], ...
-         colors.ctrl, 'FaceAlpha',0.2, 'EdgeColor','none');
-    
-    % Mean lines
-    plot(t, m_pure, 'Color', colors.pure, 'LineWidth', 2.5, 'DisplayName','PURE');
-    plot(t, m_ctrl, 'Color', colors.ctrl, 'LineWidth', 2.5, 'DisplayName','CTRL');
-    
-    % Reference lines
-    line([0 0], ylim, 'Color','k', 'LineStyle','--', 'LineWidth',1);
-    line(xlim, [0 0], 'Color','k', 'LineStyle','-', 'LineWidth',0.5);
-    
-    % Formatting
-    title(strrep(upper(roi_name),'_',' '), 'FontSize',12, 'FontWeight','bold');
-    xlabel('Time (s)', 'FontSize',10);
-    ylabel('Amplitude (µV)', 'FontSize',10);
-    legend('Location','best', 'FontSize',8);
-    grid on;
-    xlim([t(1) t(end)]);
-    set(gca, 'FontSize',9);
+    m_p = nanmean(data_pure,1); sem_p = nanstd(data_pure,0,1)./sqrt(sum(~isnan(data_pure(:,1))));
+    m_c = nanmean(data_ctrl,1); sem_c = nanstd(data_ctrl,0,1)./sqrt(sum(~isnan(data_ctrl(:,1))));
+    subplot(2,3,r); hold on;
+    fill([t fliplr(t)], [m_p-sem_p fliplr(m_p+sem_p)], colors.pure, 'FaceAlpha',0.2,'EdgeColor','none');
+    fill([t fliplr(t)], [m_c-sem_c fliplr(m_c+sem_c)], colors.ctrl, 'FaceAlpha',0.2,'EdgeColor','none');
+    plot(t,m_p,'Color',colors.pure,'LineWidth',2.5); plot(t,m_c,'Color',colors.ctrl,'LineWidth',2.5);
+    line([0 0], ylim,'Color','k','LineStyle','--'); xlabel('Time (s)'); ylabel('\muV');
+    title(strrep(upper(roi_name),'_',' '),'FontWeight','bold'); grid on; xlim([t(1) t(end)]);
 end
+sgtitle('ROI-Averaged ERPs: PURE vs CONTROL');
+saveas(fig1,fullfile(group_out,'ROI_ERPs.png'));
+savefig(fig1,fullfile(group_out,'ROI_ERPs.fig'));
+close(fig1);
 
-sgtitle('ROI-Averaged ERPs: PURE vs CONTROL', 'FontSize',14, 'FontWeight','bold');
-saveas(fig1, fullfile(group_out,'ROI_ERPs.png'));
-savefig(fig1, fullfile(group_out,'ROI_ERPs.fig'));
-
-%% ============================================================================
-%%                      VISUALIZATION: DIFFERENCE WAVES
-%% ============================================================================
-fprintf('Generating difference wave plots...\n');
-
-fig2 = figure('Color','w','Position',[100 100 1600 1000]);
-
+% Difference waves
+fig2 = figure('Color','w','Visible','off','Position',[100 100 1600 1000]);
 for r = 1:n_roi
     roi_name = roi_names{r};
     roi_chans = upper(ROIs.(roi_name));
-    
-    % Extract difference data
-    data_diff = zeros(nsub, length(t));
-    
+    data_diff = nan(nsub,numel(t));
     for i = 1:nsub
-        labels = tlk_pure{i}.label;
-        idx = ismember(labels, roi_chans);
-        
-        if sum(idx) > 0
-            data_diff(i,:) = mean(tlk_pure{i}.avg(idx,:) - tlk_ctrl{i}.avg(idx,:), 1);
+        lbl = tlk_pure{i}.label;
+        idx = ismember(lbl, roi_chans);
+        if any(idx)
+            data_diff(i,:) = mean(tlk_pure{i}.avg(idx,:) - tlk_ctrl{i}.avg(idx,:),1);
         end
     end
-    
-    m_diff = mean(data_diff, 1);
-    sem_diff = std(data_diff, [], 1) / sqrt(nsub);
-    
-    subplot(2, 3, r); hold on;
-    
-    % Shaded SEM
-    fill([t, fliplr(t)], [m_diff-sem_diff, fliplr(m_diff+sem_diff)], ...
-         colors.diff, 'FaceAlpha',0.3, 'EdgeColor','none');
-    
-    % Mean difference
+    m_diff = nanmean(data_diff,1); sem_diff = nanstd(data_diff,0,1)./sqrt(sum(~isnan(data_diff(:,1))));
+    subplot(2,3,r); hold on;
+    fill([t fliplr(t)], [m_diff-sem_diff fliplr(m_diff+sem_diff)], colors.diff, 'FaceAlpha',0.3,'EdgeColor','none');
     plot(t, m_diff, 'Color', colors.diff, 'LineWidth',2.5);
-    
-    % Reference lines
-    line([0 0], ylim, 'Color','k', 'LineStyle','--', 'LineWidth',1);
-    line(xlim, [0 0], 'Color','k', 'LineStyle','-', 'LineWidth',1);
-    
-    title(strrep(upper(roi_name),'_',' '), 'FontSize',12, 'FontWeight','bold');
-    xlabel('Time (s)', 'FontSize',10);
-    ylabel('Difference (µV)', 'FontSize',10);
-    grid on;
-    xlim([t(1) t(end)]);
-    set(gca, 'FontSize',9);
+    line([0 0], ylim,'Color','k','LineStyle','--'); xlabel('Time (s)'); ylabel('\muV');
+    title(strrep(upper(roi_name),'_',' '),'FontWeight','bold'); grid on; xlim([t(1) t(end)]);
 end
+sgtitle('Difference Waves (PURE - CONTROL)');
+saveas(fig2,fullfile(group_out,'Difference_Waves.png'));
+savefig(fig2,fullfile(group_out,'Difference_Waves.fig'));
+close(fig2);
 
-sgtitle('Difference Waves (PURE - CONTROL)', 'FontSize',14, 'FontWeight','bold');
-saveas(fig2, fullfile(group_out,'Difference_Waves.png'));
-savefig(fig2, fullfile(group_out,'Difference_Waves.fig'));
-
-%% ============================================================================
-%%                    VISUALIZATION: CLUSTER RESULTS
-%% ============================================================================
+%% ---------------- CLUSTER VISUALIZATION (robust & quiet) ----------------
 if ~isempty(sig_pos) || ~isempty(sig_neg)
-    fprintf('Generating cluster visualization...\n');
-    
-    fig3 = figure('Color','w','Position',[150 150 1400 800]);
-    
-    % Plot 1: Cluster mask over time
-    subplot(2,2,[1 2]); hold on;
-    
-    % Get time indices within analysis window
-    t_idx = find(t >= test_window(1) & t <= test_window(2));
-    t_clust = t(t_idx);
-    
-    % Create mask showing significant clusters
-    mask_pos = zeros(length(stat.label), length(t_clust));
-    mask_neg = zeros(length(stat.label), length(t_clust));
-    
-    if ~isempty(sig_pos)
-        for c = sig_pos
-            mask_pos = mask_pos + double(stat.posclusterslabelmat == c);
+    fig3 = figure('Color','w','Visible','off','Position',[150 150 1400 800]);
+    % time indices used in stat (if any)
+    stat_time = [];
+    if isfield(stat,'time'), stat_time = stat.time; end
+    % attempt to use stat.stat as chan x time, else try to reconstruct
+    if isfield(stat,'stat') && ~isempty(stat.stat)
+        sstat = stat.stat;
+        % If stat is channel x 1, try to expand to channel x time using ref/ cirange or mask
+        if isvector(sstat) && size(sstat,2)==1 && isfield(stat,'posclusterslabelmat')
+            % build a time-averaged t-value per channel from the mask
+            % find any significant cluster (pos or neg) and build mask
+            mask = false(size(stat.posclusterslabelmat));
+            if ~isempty(stat.posclusterslabelmat)
+                mask = mask | (stat.posclusterslabelmat > 0);
+            end
+            if isfield(stat,'negclusterslabelmat') && ~isempty(stat.negclusterslabelmat)
+                mask = mask | (stat.negclusterslabelmat > 0);
+            end
+            if any(mask(:))
+                % compute average of ref across the mask if available, else use stat.ref
+                if isfield(stat,'ref') && ~isempty(stat.ref)
+                    tmap = mean(stat.ref .* mask, 2);
+                else
+                    tmap = sstat; % fallback
+                end
+                chanvals = tmap;
+            else
+                chanvals = sstat;
+            end
+        elseif ismatrix(sstat) && size(sstat,2) > 1
+            % chan x time; we will trim to the analysis window
+            if isempty(stat_time)
+                chanvals = mean(sstat,2);
+            else
+                % find indices matching cfgs.latency
+                tidx = find(stat_time >= cfgs.latency(1) & stat_time <= cfgs.latency(2));
+                if ~isempty(tidx)
+                    chanvals = mean(sstat(:,tidx),2);
+                else
+                    chanvals = mean(sstat,2);
+                end
+            end
+        else
+            chanvals = sstat; % fallback
+        end
+    else
+        chanvals = [];
+    end
+
+    % Plot t-value matrix if stat has mask/time
+    % Use pos/neg label matrices if present
+    if isfield(stat,'posclusterslabelmat') || isfield(stat,'negclusterslabelmat')
+        % try to use posclusterslabelmat or neg...
+        lblmat = [];
+        if isfield(stat,'posclusterslabelmat') && ~isempty(stat.posclusterslabelmat)
+            lblmat = stat.posclusterslabelmat;
+        elseif isfield(stat,'negclusterslabelmat') && ~isempty(stat.negclusterslabelmat)
+            lblmat = stat.negclusterslabelmat;
+        end
+        if ~isempty(lblmat) && isfield(stat,'time')
+            imagesc(stat.time, 1:size(lblmat,1), double(lblmat));
+            axis xy; colormap('parula'); colorbar; xlabel('Time (s)'); ylabel('Channel');
+            title('Cluster label matrix (example)');
+            set(gca,'YTick',1:length(stat.label),'YTickLabel',stat.label,'FontSize',6);
         end
     end
-    
-    if ~isempty(sig_neg)
-        for c = sig_neg
-            mask_neg = mask_neg + double(stat.negclusterslabelmat == c);
+
+    % Topography: compute channel vector for strongest pos OR neg cluster
+    subplot(2,2,3); hold on;
+    plottedTopo = false;
+    if ~isempty(sig_pos)
+        c = sig_pos(1);
+        % compute mask for cluster c
+        if isfield(stat,'posclusterslabelmat')
+            mask = (stat.posclusterslabelmat == c);
+            % convert mask to channel vector
+            if ~isempty(mask)
+                chan_mean = mean(mask,2); % channels that participated (fractional)
+                % use stat.ref or stat.stat to get t-values if present
+                if isfield(stat,'stat') && size(stat.stat,2) > 1
+                    % average stat over timepoints where mask>0
+                    tmask = any(mask,1);
+                    if any(tmask)
+                        topo_vals = mean(stat.stat(:,tmask),2);
+                    else
+                        topo_vals = mean(stat.stat,2);
+                    end
+                elseif ~isempty(chanvals)
+                    topo_vals = chanvals;
+                else
+                    topo_vals = chan_mean;
+                end
+                % prepare timelock-like struct for ft_topoplotER
+                tmp = [];
+                tmp.avg = topo_vals;
+                tmp.label = stat.label;
+                tmp.time = mean(cfgs.latency);
+                tmp.dimord = 'chan_time';
+                if ~isempty(layout)
+                    cfgt = []; cfgt.layout = layout; cfgt.parameter = 'avg'; cfgt.comment = 'no';
+                    try
+                        ft_topoplotER(cfgt,tmp);
+                        title(sprintf('POS cluster %d (p=%.4f)', c, stat.posclusters(c).prob));
+                        plottedTopo = true;
+                    catch
+                        % skip on failure
+                    end
+                end
+            end
         end
     end
-    
-    % Plot t-values
-    imagesc(t_clust, 1:length(stat.label), stat.stat);
-    colormap(jet);
-    cb = colorbar;
-    ylabel(cb, 't-value', 'FontSize',10);
-    
-    % Overlay significant clusters
-    hold on;
-    [ch_pos, t_pos] = find(mask_pos > 0);
-    [ch_neg, t_neg] = find(mask_neg > 0);
-    
-    if ~isempty(ch_pos)
-        scatter(t_clust(t_pos), ch_pos, 20, 'k', 'filled', 'MarkerFaceAlpha',0.5);
+
+    if ~plottedTopo && ~isempty(sig_neg)
+        c = sig_neg(1);
+        if isfield(stat,'negclusterslabelmat')
+            mask = (stat.negclusterslabelmat == c);
+            if ~isempty(mask)
+                if isfield(stat,'stat') && size(stat.stat,2) > 1
+                    tmask = any(mask,1);
+                    if any(tmask)
+                        topo_vals = mean(stat.stat(:,tmask),2);
+                    else
+                        topo_vals = mean(stat.stat,2);
+                    end
+                elseif ~isempty(chanvals)
+                    topo_vals = chanvals;
+                else
+                    topo_vals = mean(mask,2);
+                end
+                tmp = []; tmp.avg = topo_vals; tmp.label = stat.label; tmp.time = mean(cfgs.latency); tmp.dimord='chan_time';
+                if ~isempty(layout)
+                    cfgt = []; cfgt.layout = layout; cfgt.parameter='avg'; cfgt.comment='no';
+                    try
+                        ft_topoplotER(cfgt,tmp);
+                        title(sprintf('NEG cluster %d (p=%.4f)', c, stat.negclusters(c).prob));
+                        plottedTopo = true;
+                    catch
+                    end
+                end
+            end
+        end
     end
-    if ~isempty(ch_neg)
-        scatter(t_clust(t_neg), ch_neg, 20, 'w', 'filled', 'MarkerFaceAlpha',0.5);
-    end
-    
-    xlabel('Time (s)', 'FontSize',11);
-    ylabel('Channel', 'FontSize',11);
-    title('t-values with Significant Clusters Overlaid', 'FontSize',12, 'FontWeight','bold');
-    set(gca, 'YTick', 1:length(stat.label), 'YTickLabel', stat.label, 'FontSize',6);
-    
-    % Plot 2: Topography of strongest cluster
-    subplot(2,2,3);
-    
-    if ~isempty(sig_pos)
-        [~, max_idx] = max([stat.posclusters(sig_pos).prob]);
-        strongest_clust = sig_pos(max_idx);
-        mask = double(stat.posclusterslabelmat == strongest_clust);
-        
-        cfg_topo = [];
-        cfg_topo.layout = layout;
-        cfg_topo.parameter = 'stat';
-        cfg_topo.comment = 'no';
-        cfg_topo.marker = 'on';
-        cfg_topo.style = 'straight';
-        cfg_topo.colorbar = 'yes';
-        
-        temp_stat = stat;
-        temp_stat.stat = mean(stat.stat .* mask, 2);
-        
-        ft_topoplotER(cfg_topo, temp_stat);
-        title(sprintf('Strongest POS Cluster (p=%.3f)', stat.posclusters(strongest_clust).prob), ...
-              'FontSize',10, 'FontWeight','bold');
-    end
-    
-    % Plot 3: Time course of cluster
+
+    % Cluster time course (subplot)
     subplot(2,2,4); hold on;
-    
-    if ~isempty(sig_pos) || ~isempty(sig_neg)
-        % Average over cluster channels
-        if ~isempty(sig_pos)
-            [~, max_idx] = max([stat.posclusters(sig_pos).prob]);
-            strongest_clust = sig_pos(max_idx);
-            mask = sum(double(stat.posclusterslabelmat == strongest_clust), 1) > 0;
-            
-            plot(t_clust, sum(stat.stat .* (stat.posclusterslabelmat == strongest_clust), 1), ...
-                 'Color',colors.pure, 'LineWidth',2, 'DisplayName','POS cluster');
+    if isfield(stat,'stat') && ismatrix(stat.stat)
+        if isfield(stat,'time')
+            plot(stat.time, mean(stat.stat,1),'LineWidth',1.5);
+            xlabel('Time (s)'); ylabel('Mean stat'); title('Mean stat timecourse');
         end
-        
-        if ~isempty(sig_neg)
-            [~, max_idx] = max([stat.negclusters(sig_neg).prob]);
-            strongest_clust = sig_neg(max_idx);
-            
-            plot(t_clust, sum(stat.stat .* (stat.negclusterslabelmat == strongest_clust), 1), ...
-                 'Color',colors.ctrl, 'LineWidth',2, 'DisplayName','NEG cluster');
+    end
+
+    saveas(fig3, fullfile(group_out,'Cluster_Results_cleaned.png'));
+    savefig(fig3, fullfile(group_out,'Cluster_Results_cleaned.fig'));
+    close(fig3);
+end
+
+%% ---------------- TOPOGRAPHIC SEQUENCE (safe averaging) ----------------
+if ~isempty(layout)
+    centers = [0.05,0.10,0.15,0.20,0.30,0.40,0.50,0.60,0.70,0.80];
+    halfwin = 0.025;
+    fig4 = figure('Color','w','Visible','off','Position',[200 200 1600 600]);
+    for k = 1:numel(centers)
+        subplot(2,5,k);
+        tmin = centers(k)-halfwin; tmax = centers(k)+halfwin;
+        tind = find(GA_diff.time >= tmin & GA_diff.time <= tmax);
+        if isempty(tind)
+            axis off; title(sprintf('%d ms - no data',round(centers(k)*1000)));
+            continue;
         end
-        
-        line([0 0], ylim, 'Color','k', 'LineStyle','--');
-        line(xlim, [0 0], 'Color','k', 'LineStyle','-');
-        xlabel('Time (s)', 'FontSize',10);
-        ylabel('Sum of t-values', 'FontSize',10);
-        title('Cluster Time Course', 'FontSize',10, 'FontWeight','bold');
-        legend('Location','best');
-        grid on;
+        tmp = GA_diff;
+        tmp.avg = mean(GA_diff.avg(:,tind),2);
+        tmp.time = mean(GA_diff.time(tind));
+        tmp.dimord = 'chan_time';
+        cfgt = []; cfgt.layout = layout; cfgt.parameter = 'avg'; cfgt.comment='no'; cfgt.marker='off';
+        try
+            ft_topoplotER(cfgt, tmp);
+            title(sprintf('%d ms', round(centers(k)*1000)));
+        catch
+            axis off; title(sprintf('%d ms - failed', round(centers(k)*1000)));
+        end
     end
-    
-    saveas(fig3, fullfile(group_out,'Cluster_Results.png'));
-    savefig(fig3, fullfile(group_out,'Cluster_Results.fig'));
+    sgtitle('Difference Topography Over Time (PURE - CONTROL)');
+    saveas(fig4, fullfile(group_out,'Topography_Sequence_cleaned.png'));
+    savefig(fig4, fullfile(group_out,'Topography_Sequence_cleaned.fig'));
+    close(fig4);
 end
 
-%% ============================================================================
-%%                    VISUALIZATION: TOPOGRAPHIC SEQUENCE
-%% ============================================================================
-fprintf('Generating topographic sequence...\n');
-
-time_points = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
-n_times = length(time_points);
-
-fig4 = figure('Color','w','Position',[200 200 1600 600]);
-
-for tp = 1:n_times
-    subplot(2, 5, tp);
-    
-    cfg_topo = [];
-    cfg_topo.xlim = [time_points(tp)-0.025 time_points(tp)+0.025];
-    cfg_topo.layout = layout;
-    cfg_topo.parameter = 'avg';
-    cfg_topo.comment = 'no';
-    cfg_topo.marker = 'off';
-    cfg_topo.style = 'straight';
-    cfg_topo.colorbar = 'no';
-    cfg_topo.zlim = [-3 3];
-    
-    ft_topoplotER(cfg_topo, GA_diff);
-    title(sprintf('%d ms', round(time_points(tp)*1000)), 'FontSize',10);
-end
-
-sgtitle('Difference Topography Over Time (PURE - CONTROL)', 'FontSize',13, 'FontWeight','bold');
-
-% Add colorbar
-h = axes('Position',[0.92 0.3 0.02 0.4], 'Visible','off');
-colormap(h, jet);
-cb = colorbar(h, 'Position',[0.92 0.3 0.02 0.4]);
-ylabel(cb, 'Amplitude (µV)', 'FontSize',11);
-caxis([-3 3]);
-
-saveas(fig4, fullfile(group_out,'Topography_Sequence.png'));
-savefig(fig4, fullfile(group_out,'Topography_Sequence.fig'));
-
-%% ============================================================================
-%%                           GENERATE SUMMARY REPORT
-%% ============================================================================
-report_file = fullfile(group_out, 'ANALYSIS_REPORT.txt');
-fid = fopen(report_file, 'w');
-
-fprintf(fid, '===============================================================\n');
-fprintf(fid, '     GROUP ERP ANALYSIS REPORT\n');
-fprintf(fid, '     PURE_PERSON vs CONTROL_NONSHOT\n');
-fprintf(fid, '===============================================================\n\n');
-
-fprintf(fid, 'Analysis Date: %s\n\n', datestr(now));
-
-fprintf(fid, 'SUBJECTS\n');
-fprintf(fid, '--------\n');
-fprintf(fid, 'Total included: %d\n', nsub);
-fprintf(fid, 'Subject IDs: %s\n\n', strjoin(good_subjects, ', '));
-
-fprintf(fid, 'TRIAL COUNTS\n');
-fprintf(fid, '------------\n');
-fprintf(fid, 'PURE: Mean=%.1f, SD=%.1f, Range=[%d-%d]\n', ...
-    mean(trial_counts.pure), std(trial_counts.pure), ...
-    min(trial_counts.pure), max(trial_counts.pure));
-fprintf(fid, 'CTRL: Mean=%.1f, SD=%.1f, Range=[%d-%d]\n\n', ...
-    mean(trial_counts.ctrl), std(trial_counts.ctrl), ...
-    min(trial_counts.ctrl), max(trial_counts.ctrl));
-
-fprintf(fid, 'CLUSTER ANALYSIS\n');
-fprintf(fid, '----------------\n');
-fprintf(fid, 'Time window: [%.0f - %.0f] ms\n', test_window(1)*1000, test_window(2)*1000);
-fprintf(fid, 'Permutations: %d\n', n_permutations);
-fprintf(fid, 'Cluster alpha: %.3f\n', cluster_alpha);
-fprintf(fid, 'Significance threshold: %.3f (two-tailed)\n\n', alpha_threshold);
-
-fprintf(fid, 'RESULTS\n');
-fprintf(fid, '-------\n');
-
-if ~isempty(sig_pos)
-    fprintf(fid, 'Significant POSITIVE clusters: %d\n', length(sig_pos));
-    for i = 1:length(sig_pos)
-        c = sig_pos(i);
-        fprintf(fid, '  Cluster %d: p = %.4f\n', c, stat.posclusters(c).prob);
-    end
-else
-    fprintf(fid, 'No significant positive clusters\n');
-end
-
-if ~isempty(sig_neg)
-    fprintf(fid, '\nSignificant NEGATIVE clusters: %d\n', length(sig_neg));
-    for i = 1:length(sig_neg)
-        c = sig_neg(i);
-        fprintf(fid, '  Cluster %d: p = %.4f\n', c, stat.negclusters(c).prob);
-    end
-else
-    fprintf(fid, '\nNo significant negative clusters\n');
-end
-
-fprintf(fid, '\n===============================================================\n');
-fprintf(fid, 'OUTPUT FILES\n');
-fprintf(fid, '===============================================================\n');
-fprintf(fid, 'group_stat.mat - Statistical results and grand averages\n');
-fprintf(fid, 'ROI_ERPs.png - ROI-averaged ERP plots\n');
-fprintf(fid, 'Difference_Waves.png - Difference wave plots\n');
-fprintf(fid, 'Topography_Sequence.png - Topographic maps over time\n');
-if ~isempty(sig_pos) || ~isempty(sig_neg)
-    fprintf(fid, 'Cluster_Results.png - Significant cluster visualization\n');
-end
-fprintf(fid, 'ANALYSIS_REPORT.txt - This report\n');
-
+%% ---------------- REPORT (minimal) ----------------
+report_file = fullfile(group_out,'ANALYSIS_SUMMARY.txt');
+fid = fopen(report_file,'w');
+fprintf(fid,'Group ERP analysis summary - %s\n\n', datestr(now));
+fprintf(fid,'Subjects included: %d\n', nsub);
+fprintf(fid,'Trials per subject (PURE mean, CTRL mean): %.1f, %.1f\n', mean(trial_counts.pure), mean(trial_counts.ctrl));
+fprintf(fid,'Significant POS clusters: %d\n', numel(sig_pos));
+fprintf(fid,'Significant NEG clusters: %d\n', numel(sig_neg));
 fclose(fid);
 
-%% ============================================================================
-%%                              COMPLETION
-%% ============================================================================
-fprintf('\n===============================================================\n');
-fprintf('   ANALYSIS COMPLETE!\n');
-fprintf('===============================================================\n');
-fprintf('Results saved to: %s\n', group_out);
-fprintf('Total time: %.2f minutes\n', toc/60);
-fprintf('===============================================================\n\n');
-
-close all;
+fprintf('Analysis complete. Results saved in %s\n', group_out);
