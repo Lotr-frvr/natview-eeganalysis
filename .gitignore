@@ -1,2 +1,5 @@
 dataset/
 analysis/epochs/sub*
+analysis/epochs/tfr_results/subjects/*.mat
+*.fdt
+*.mat

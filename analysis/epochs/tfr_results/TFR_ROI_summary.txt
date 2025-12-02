@@ -1,0 +1,12 @@
+====================================
+TFR ANALYSIS - ROI COMPARISON
+Time Window: 200-600ms
+Generated: 18-Nov-2025 09:35:50
+====================================
+
+ROI          |      DELTA |      THETA |      ALPHA |       BETA |      GAMMA
+----------------------------------------------------------------------
+OCCIPITAL    |       NaN% |       NaN% |     +0.20% |     +0.15% |     +0.00%
+PARIETAL     |       NaN% |       NaN% |     +0.16% |     +0.11% |     +0.02%
+FRONTAL      |       NaN% |       NaN% |     +0.19% |     +0.12% |     -0.00%
+PREFRONTAL   |        N/A |        N/A |        N/A |        N/A |        N/A
