@@ -1,4 +1,4 @@
-# EEG Analysis Pipeline for Narrative Film Viewing
+# Analyzing Neural Responses to Shot Changes in Video Stimuli
 
 Analysis code for EEG data collected during naturalistic film viewing. This pipeline processes 64-channel BioSemi data and analyzes neural responses to character appearances.
 
